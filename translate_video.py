@@ -1,0 +1,191 @@
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import numpy as np
+from tqdm import tqdm
+from faster_whisper import WhisperModel, BatchedInferencePipeline
+
+# Configuration
+FILE_NAME = "v1.mp4"
+SOURCE_LANGUAGE = "ar"
+TARGET_LANGUAGE = "en"
+MODEL = "large-v3"
+DEVICE = "cuda"
+COMPUTE_TYPE = "float16"
+BEAM_SIZE = 5
+BATCH_SIZE = 16
+FONT_SIZE = 22
+
+
+def timestamp(seconds):
+    ms = max(0, round(seconds * 1000))
+    return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+
+
+def main():
+    video = (Path(__file__).resolve().parent / FILE_NAME).resolve()
+
+    if not video.is_file():
+        raise FileNotFoundError(video)
+
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("FFmpeg is not installed or not on PATH.")
+
+    if BATCH_SIZE < 1:
+        raise ValueError("BATCH_SIZE must be at least 1.")
+
+    if TARGET_LANGUAGE == SOURCE_LANGUAGE and SOURCE_LANGUAGE is not None:
+        task = "transcribe"
+    elif TARGET_LANGUAGE == "en":
+        task = "translate"
+    else:
+        raise ValueError(
+            "Whisper only translates into English; "
+            "for transcription, set both languages equal."
+        )
+
+    srt = video.with_name(f"{video.stem}_{TARGET_LANGUAGE}.srt")
+    output = video.with_name(f"{video.stem}_{TARGET_LANGUAGE}.mp4")
+
+    print("Extracting audio with FFmpeg...", flush=True)
+
+    raw = subprocess.check_output([
+        "ffmpeg", "-v", "error",
+        "-i", str(video),
+        "-map", "0:a:0",
+        "-vn",
+        "-ac", "1",
+        "-ar", "16000",
+        "-f", "f32le",
+        "pipe:1"
+    ])
+
+    audio = np.frombuffer(raw, dtype="<f4").copy()
+    duration = len(audio) / 16000
+
+    if not duration:
+        raise RuntimeError("No audio samples found.")
+
+    print("Loading cached Whisper model...", flush=True)
+
+    model = WhisperModel(
+        MODEL,
+        device=DEVICE,
+        compute_type=COMPUTE_TYPE,
+        local_files_only=True
+    )
+
+    # Batch multiple audio chunks on the GPU.
+    # Set BATCH_SIZE = 1 to use standard sequential decoding.
+    if BATCH_SIZE > 1:
+        print(f"Processing audio (batch size: {BATCH_SIZE})...", flush=True)
+        batched_model = BatchedInferencePipeline(model=model)
+
+        segments, info = batched_model.transcribe(
+            audio,
+            language=SOURCE_LANGUAGE,
+            task=task,
+            beam_size=BEAM_SIZE,
+            batch_size=BATCH_SIZE,
+            without_timestamps=False,
+            vad_filter=True
+        )
+    else:
+        print("Processing audio (sequential)...", flush=True)
+
+        segments, info = model.transcribe(
+            audio,
+            language=SOURCE_LANGUAGE,
+            task=task,
+            beam_size=BEAM_SIZE
+        )
+
+    count = 0
+
+    with srt.open("w", encoding="utf-8") as f, tqdm(
+        total=duration,
+        unit="audio-s",
+        desc="Subtitles",
+        dynamic_ncols=True
+    ) as bar:
+
+        for segment in segments:
+            text = segment.text.strip()
+
+            if text:
+                count += 1
+                f.write(
+                    f"{count}\n"
+                    f"{timestamp(segment.start)} --> "
+                    f"{timestamp(segment.end)}\n"
+                    f"{text}\n\n"
+                )
+                f.flush()
+
+            bar.update(max(0, min(duration, segment.end) - bar.n))
+
+        bar.update(max(0, duration - bar.n))
+
+    if not count:
+        raise RuntimeError("No subtitles generated.")
+
+    print(f"Saved {srt.name}", flush=True)
+
+    # White subtitles on a fully opaque black rectangle.
+    subtitle_style = (
+        f"FontSize={FONT_SIZE},"
+        "PrimaryColour=&H00FFFFFF,"
+        "OutlineColour=&H00000000,"
+        "BackColour=&H00000000,"
+        "BorderStyle=4,"
+        "Outline=0,"
+        "Shadow=4"
+    )
+
+    # Preserve the original audio, encoded as AAC.
+    with tempfile.TemporaryDirectory() as tmp:
+        shutil.copyfile(srt, Path(tmp) / "captions.srt")
+
+        base = [
+            "ffmpeg", "-y",
+            "-i", str(video),
+            "-map", "0:v:0",
+            "-map", "0:a:0",
+            "-vf",
+            f"subtitles=captions.srt:force_style='{subtitle_style}'",
+            "-c:a", "aac",
+            "-b:a", "192k"
+        ]
+
+        print("Embedding subtitles with NVENC...", flush=True)
+
+        result = subprocess.run(
+            base + [
+                "-c:v", "h264_nvenc",
+                "-cq", "19",
+                str(output)
+            ],
+            cwd=tmp
+        )
+
+        if result.returncode:
+            print("NVENC failed; retrying with CPU encoding...", flush=True)
+
+            subprocess.run(
+                base + [
+                    "-c:v", "libx264",
+                    "-crf", "19",
+                    "-preset", "fast",
+                    str(output)
+                ],
+                cwd=tmp,
+                check=True
+            )
+
+    print(f"Finished: {output}", flush=True)
+
+
+if __name__ == "__main__":
+    main()

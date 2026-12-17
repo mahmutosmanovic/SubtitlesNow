@@ -18,10 +18,23 @@ BEAM_SIZE = 5
 BATCH_SIZE = 16
 FONT_SIZE = 22
 
+TEXT_COLOR = "#FF0000"
+BACKGROUND_COLOR = "#000000"
+
 
 def timestamp(seconds):
     ms = max(0, round(seconds * 1000))
     return f"{ms//3600000:02}:{ms//60000%60:02}:{ms//1000%60:02},{ms%1000:03}"
+
+
+def hex_to_ass(color):
+    # Convert #RRGGBB to ASS's fully opaque &H00BBGGRR format.
+    rgb = color.removeprefix("#").upper()
+
+    if len(rgb) != 6 or any(c not in "0123456789ABCDEF" for c in rgb):
+        raise ValueError(f"Invalid hex color: {color}. Use #RRGGBB.")
+
+    return f"&H00{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}"
 
 
 def main():
@@ -35,6 +48,9 @@ def main():
 
     if BATCH_SIZE < 1:
         raise ValueError("BATCH_SIZE must be at least 1.")
+
+    text_color = hex_to_ass(TEXT_COLOR)
+    background_color = hex_to_ass(BACKGROUND_COLOR)
 
     if TARGET_LANGUAGE == SOURCE_LANGUAGE and SOURCE_LANGUAGE is not None:
         task = "transcribe"
@@ -133,12 +149,12 @@ def main():
 
     print(f"Saved {srt.name}", flush=True)
 
-    # White subtitles on a fully opaque black rectangle.
+    # Configurable subtitle colors on a fully opaque rectangle.
     subtitle_style = (
         f"FontSize={FONT_SIZE},"
-        "PrimaryColour=&H00FFFFFF,"
-        "OutlineColour=&H00000000,"
-        "BackColour=&H00000000,"
+        f"PrimaryColour={text_color},"
+        f"OutlineColour={background_color},"
+        f"BackColour={background_color},"
         "BorderStyle=4,"
         "Outline=0,"
         "Shadow=4"

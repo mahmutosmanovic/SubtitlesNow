@@ -17,9 +17,13 @@ COMPUTE_TYPE = "float16"
 BEAM_SIZE = 5
 BATCH_SIZE = 16
 FONT_SIZE = 22
-
-TEXT_COLOR = "#FF0000"
+TEXT_COLOR = "#FFFFFF"
 BACKGROUND_COLOR = "#000000"
+
+PROGRESS_FORMAT = (
+    "{desc}: {percentage:3.0f}%|{bar}| "
+    "{n:.0f}/{total:.0f}s [{elapsed}<{remaining}, {rate_fmt}]"
+)
 
 
 def timestamp(seconds):
@@ -35,6 +39,69 @@ def hex_to_ass(color):
         raise ValueError(f"Invalid hex color: {color}. Use #RRGGBB.")
 
     return f"&H00{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}"
+
+
+def get_video_duration(video, fallback):
+    # Use the actual container duration for encoding progress.
+    try:
+        value = float(subprocess.check_output(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(video)
+            ],
+            text=True,
+            stderr=subprocess.DEVNULL
+        ).strip())
+
+        return value if 0 < value < float("inf") else fallback
+
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        return fallback
+
+
+def encode_with_progress(command, duration, cwd):
+    # Suppress FFmpeg's normal logs and read its progress timestamps.
+    command = [
+        command[0],
+        "-hide_banner", "-loglevel", "error",
+        "-nostats", "-nostdin",
+        "-progress", "pipe:1",
+        *command[1:]
+    ]
+
+    with subprocess.Popen(
+        command,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        text=True,
+        bufsize=1
+    ) as process, tqdm(
+        total=duration,
+        unit="video-s",
+        desc="Encoding video",
+        dynamic_ncols=True,
+        bar_format=PROGRESS_FORMAT
+    ) as bar:
+
+        for line in process.stdout:
+            key, _, value = line.strip().partition("=")
+
+            if key == "out_time_us":
+                try:
+                    seconds = int(value) / 1_000_000
+                except ValueError:
+                    continue
+
+                bar.update(max(0, min(duration, seconds) - bar.n))
+
+        result = process.wait()
+
+        if result == 0:
+            bar.update(max(0, duration - bar.n))
+
+    return result
 
 
 def main():
@@ -97,6 +164,7 @@ def main():
     # Set BATCH_SIZE = 1 to use standard sequential decoding.
     if BATCH_SIZE > 1:
         print(f"Processing audio (batch size: {BATCH_SIZE})...", flush=True)
+
         batched_model = BatchedInferencePipeline(model=model)
 
         segments, info = batched_model.transcribe(
@@ -123,8 +191,9 @@ def main():
     with srt.open("w", encoding="utf-8") as f, tqdm(
         total=duration,
         unit="audio-s",
-        desc="Subtitles",
-        dynamic_ncols=True
+        desc="Translating audio",
+        dynamic_ncols=True,
+        bar_format=PROGRESS_FORMAT
     ) as bar:
 
         for segment in segments:
@@ -161,6 +230,8 @@ def main():
     )
 
     # Preserve the original audio, encoded as AAC.
+    video_duration = get_video_duration(video, duration)
+
     with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(srt, Path(tmp) / "captions.srt")
 
@@ -177,28 +248,34 @@ def main():
 
         print("Embedding subtitles with NVENC...", flush=True)
 
-        result = subprocess.run(
+        result = encode_with_progress(
             base + [
                 "-c:v", "h264_nvenc",
                 "-cq", "19",
                 str(output)
             ],
+            duration=video_duration,
             cwd=tmp
         )
 
-        if result.returncode:
+        if result:
             print("NVENC failed; retrying with CPU encoding...", flush=True)
 
-            subprocess.run(
+            result = encode_with_progress(
                 base + [
                     "-c:v", "libx264",
                     "-crf", "19",
                     "-preset", "fast",
                     str(output)
                 ],
-                cwd=tmp,
-                check=True
+                duration=video_duration,
+                cwd=tmp
             )
+
+            if result:
+                raise RuntimeError(
+                    f"FFmpeg encoding failed (exit code {result})."
+                )
 
     print(f"Finished: {output}", flush=True)
 

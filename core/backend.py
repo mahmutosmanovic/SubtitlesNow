@@ -27,6 +27,7 @@ class Settings:
     beam_size: int = 5
     batch_size: int = 16
     font_size: int = 22
+    video_quality: int = 28
     text_color: str = "#FFFFFF"
     background_color: str = "#000000"
     output_directory: Path | None = None
@@ -312,16 +313,37 @@ def run_translation(
                 "-c:a", "aac", "-b:a", "192k"]
 
         status("Encoding video with NVENC…")
-        code, error = _encode(base + ["-c:v", "h264_nvenc", "-cq", "19", str(rendered)],
-                              tmp, video_duration, progress, cancelled)
+
+        code, error = _encode(
+            base + [
+                "-c:v", "h264_nvenc",
+                "-rc", "vbr",
+                "-cq", str(settings.video_quality),
+                "-b:v", "0",
+                str(rendered)
+            ],
+            tmp, video_duration, progress, cancelled
+        )
+
         if code:
             status("NVENC unavailable. Retrying with CPU encoding…")
-            code, cpu_error = _encode(base + ["-c:v", "libx264", "-crf", "19",
-                                              "-preset", "fast", str(rendered)],
-                                      tmp, video_duration, progress, cancelled)
+
+            code, cpu_error = _encode(
+                base + [
+                    "-c:v", "libx264",
+                    "-crf", str(settings.video_quality),
+                    "-preset", "fast",
+                    str(rendered)
+                ],
+                tmp, video_duration, progress, cancelled
+            )
+
             if code:
-                raise RuntimeError("FFmpeg video encoding failed.\n"
-                                   + (cpu_error or error or f"Exit code {code}"))
+                raise RuntimeError(
+                    "FFmpeg video encoding failed.\n"
+                    + (cpu_error or error or f"Exit code {code}")
+                )
+            
         _check_cancel(cancelled)
         if not rendered.is_file() or rendered.stat().st_size == 0:
             raise RuntimeError("FFmpeg reported success but the video was not created.")

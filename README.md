@@ -1,86 +1,295 @@
-# SubtitlesNow — Desktop GUI
+# SubtitlesNow
 
-Generate English subtitles from foreign-language video or transcribe speech into its
-original language, using a local Whisper model. The exported MP4 keeps the source
-audio track (AAC) and burns in the selected subtitle style.
+SubtitlesNow is a desktop application for automatically generating subtitles
+for videos using local AI models. It supports translation into English and
+transcription in the original spoken language.
 
-## Run with your existing working environment
+All video and audio processing takes place locally on your computer, without
+requiring external APIs or subscriptions.
 
-In the terminal where Faster-Whisper already works (for example, your activated
-`msc` environment):
+## Features
+
+- Automatic speech recognition and language detection.
+- Translation into English using Faster-Whisper.
+- Original-language transcription.
+- NVIDIA GPU acceleration and CPU inference support.
+- Customizable subtitle text color, background color, and font size.
+- Configurable model, batch size, beam size, and numerical precision.
+- Five video quality presets to control compression and output file size.
+- Drag-and-drop video selection.
+- Separate translation and video encoding progress indicators.
+- Automatic organization of outputs into timestamped folders.
+- Subtitle export in both SRT and MP4 formats.
+- Offline processing after the necessary models have been downloaded.
+
+## Installation
+
+### Linux / WSL
+
+Clone the repository:
 
 ```bash
-pip install PySide6
+git clone https://github.com/mahmutosmanovic/SubtitlesNow.git
+cd SubtitlesNow
+```
+
+Run the setup script:
+
+```bash
+bash setup.sh
+```
+
+The setup script:
+
+- Installs the required system dependencies.
+- Creates an isolated Python virtual environment.
+- Installs the required Python packages.
+- Installs CUDA runtime libraries when an NVIDIA GPU is detected.
+- Configures the CUDA library search paths.
+- Downloads the default Whisper large-v3 model if it is not already cached.
+
+The setup script does not launch the application. Setup only needs to be
+performed once unless dependencies need to be updated.
+
+A compatible NVIDIA driver is required for GPU acceleration.
+For graphical applications running through WSL, WSLg is required.
+
+### Launching SubtitlesNow
+
+Activate the prepared environment:
+
+```bash
+source .venv/activate_subtitlesnow.sh
+```
+
+Launch the application:
+
+```bash
 python app.py
 ```
 
-Keep these files next to each other: `app.py`, `backend.py`, and the `assets` folder.
-You can copy them into the same project as your existing `translate_video.py`;
-the CLI script can remain unchanged. Your downloaded Hugging Face model cache is
-reused automatically.
+### Existing Python Environment
 
-## Fresh setup on Linux / WSL
-
-Install Python 3, FFmpeg (with libass), and a compatible NVIDIA driver if you
-want GPU acceleration. On Ubuntu/WSL:
+If the necessary system dependencies and compatible CUDA libraries are
+already installed, you can use your existing Python environment:
 
 ```bash
-sudo apt install python3-venv ffmpeg
-bash run_gui.sh
+pip install -r requirements.txt
+python app.py
 ```
 
-The launcher creates an isolated project environment, installs the dependencies,
-and sets the CUDA library search paths before the application starts. Subsequent
-launches reuse the environment.
+## Usage
 
-The GUI requires a graphical desktop. For Windows with WSL, enable WSLg. If Qt
-reports a missing XCB platform dependency, Ubuntu users may need
-`sudo apt install libxcb-cursor0 libgl1 libxkbcommon-x11-0`.
+1. Select or drag and drop a video into the application.
+2. Select the source language or enable automatic language detection.
+3. Select English translation or original-language transcription.
+4. Customize the subtitle appearance.
+5. Adjust the advanced settings if necessary.
+6. Select the desired video quality.
+7. Optionally select an output directory.
+8. Click **Generate subtitles**.
+9. Open the generated video or output folder.
 
-Native Windows requires FFmpeg on PATH, compatible NVIDIA drivers, and the CUDA
-12/cuDNN 9 libraries accessible to CTranslate2. This source release is focused
-on Linux/WSL, not a prebuilt Windows executable.
+## Default Settings
 
-## Workflow
+| Parameter | Default |
+|-----------|---------|
+| Source language | Arabic |
+| Target language | English |
+| Whisper model | large-v3 |
+| Batch size | 16 |
+| Beam size | 5 |
+| Font size | 22 |
+| Text color | #FFFFFF |
+| Background color | #000000 |
+| Device | Auto |
+| Precision | Auto |
+| Video quality | Moderate |
 
-1. Select or drop a video.
-2. Select the spoken language (or Auto-detect) and English translation / original-language transcription.
-3. Choose text and background colors in hexadecimal or with the color picker.
-4. Adjust batch size, beam size, font size, model, device, and precision if needed.
-5. Optionally select an output folder.
-6. Generate subtitles. Translation and encoding progress appear separately.
-7. Open the resulting video or output folder.
+Automatic device selection prioritizes NVIDIA CUDA when available and
+selects CPU otherwise.
 
-Defaults use large-v3, batch size 16, beam size 5 and font size 22, matching
-the working CLI pipeline. Auto device selection prefers CUDA when available
-and uses CPU otherwise. Auto precision uses FP16 on CUDA and INT8 on CPU.
-Use batch size 1 if you prefer the sequential decoder and its preceding text
-context. A large batch may use more VRAM and can change translation results.
+Automatic precision selects FP16 on CUDA and INT8 on CPU.
 
-The first use of a model downloads it if it is not already cached. Large-v3 is
-approximately 3 GB. A Hugging Face account is optional for public models, but
-authentication may improve download rate limits. The video itself is processed
-locally. There is no API or subscription requirement.
+## Video Quality
 
-Outputs are saved beside the source video unless another folder is selected.
-For English, `video_en.srt` and `video_en.mp4` are generated. For transcription,
-the suffix is the selected language code (or `source` if auto-detected).
-Existing outputs require confirmation before they are replaced.
-The original input video is never overwritten.
+The video quality setting controls the compression and visual fidelity of
+the exported video.
 
-NVENC is attempted first and CPU H.264 encoding is used if NVENC fails.
-Cancel is cooperative; a currently running model download or GPU batch may need
-to finish before cancellation takes effect.
+| Preset | CQ / CRF |
+|--------|----------|
+| Very High | 15 |
+| Good | 23 |
+| Moderate | 28 |
+| Low | 32 |
+| Very Low | 40 |
 
-## Project structure
+Moderate is the default setting.
 
-- `app.py` — desktop interface, color preview, file selection and QThread worker
-- `backend.py` — Whisper model/cache, audio extraction, translation, FFmpeg and progress
-- `assets/` — local, bundled UI icons
-- `requirements.txt` — dependencies
-- `run_gui.sh` — isolated Linux/WSL bootstrap and launcher
-- `tests/` — backend/export and GUI smoke tests
+Lower numerical values generally preserve more visual detail but produce
+larger files. Higher values increase compression and generally reduce
+file size.
 
-Run tests with `python -m unittest discover -s tests -v`. The tests simulate
-Whisper inference and use a real small FFmpeg export when FFmpeg is installed.
-For headless GUI testing, set `QT_QPA_PLATFORM=offscreen`.
+NVIDIA NVENC uses CQ, while CPU-based H.264 encoding uses CRF. The same
+numerical value may produce different results between the two encoders.
+
+Video quality does not affect subtitle translation accuracy.
+
+## Supported Video Formats
+
+- MP4
+- MOV
+- MKV
+- WebM
+- AVI
+- M4V
+- WMV
+- TS
+
+## Whisper Models
+
+The application supports the following multilingual Whisper models:
+
+- large-v3
+- medium
+- small
+- base
+- tiny
+
+The default large-v3 model is downloaded during initial setup.
+
+Other models are downloaded automatically when selected for the first time.
+All downloaded models are cached locally and reused during subsequent sessions.
+
+An internet connection is required to download dependencies and models.
+Once the necessary resources have been cached, subtitle generation can
+operate offline.
+
+Larger models generally offer better recognition accuracy but require
+more computational resources and memory.
+
+## Output Organization
+
+Each translation creates a dedicated output folder named after the original
+video, followed by the current date and time with millisecond precision.
+
+For example:
+
+```text
+videos/
+├── lecture.mp4
+└── lecture_date_2026-12-19_time_14-30-45-123/
+    ├── lecture_en.mp4
+    └── lecture_en.srt
+```
+
+The generated files include:
+
+- An MP4 video with burned-in subtitles.
+- An SRT file containing the timestamped subtitles.
+
+Output folders are created alongside the original video by default, unless
+another output directory is selected.
+
+The original video remains unchanged.
+
+## Processing Pipeline
+
+1. Extract audio from the source video using FFmpeg.
+2. Load the selected Faster-Whisper model.
+3. Recognize, transcribe, or translate the extracted audio.
+4. Generate timestamped subtitles in SRT format.
+5. Render the subtitles onto the video frames.
+6. Encode the resulting video using NVIDIA NVENC or CPU-based H.264 encoding.
+7. Save the generated video and subtitles in the timestamped output folder.
+
+## Project Structure
+
+```text
+SubtitlesNow/
+├── app.py
+├── core/
+│   ├── __init__.py
+│   ├── backend.py
+│   └── translation_worker.py
+├── ui/
+│   ├── __init__.py
+│   ├── main_window.py
+│   ├── theme.py
+│   ├── ui_common.py
+│   ├── ui_layout.py
+│   └── widgets.py
+├── assets/
+├── tests/
+│   ├── test_backend.py
+│   └── test_gui.py
+├── videos/
+├── check_whisper.py
+├── requirements.txt
+├── setup.sh
+├── LICENSE
+└── README.md
+```
+
+| File | Responsibility |
+|------|----------------|
+| `app.py` | Application entry point |
+| `core/backend.py` | Audio extraction, inference, and video encoding |
+| `core/translation_worker.py` | Background translation and cancellation |
+| `ui/main_window.py` | Application state and interaction logic |
+| `ui/theme.py` | Visual appearance and styling |
+| `ui/ui_common.py` | Shared constants and language definitions |
+| `ui/ui_layout.py` | Interface layout |
+| `ui/widgets.py` | Reusable interface components |
+| `assets/` | Interface icons and graphical resources |
+| `tests/` | Automated backend and GUI tests |
+| `requirements.txt` | Python dependencies |
+| `setup.sh` | Dependency installation and environment setup |
+| `videos/` | Optional directory for storing videos |
+
+## Technologies
+
+| Technology | Purpose |
+|------------|---------|
+| Python | Application development |
+| PySide6 | Desktop graphical interface |
+| Faster-Whisper | Speech recognition and translation |
+| CTranslate2 | Optimized model inference |
+| FFmpeg | Audio extraction, subtitle rendering, and video encoding |
+| NVIDIA CUDA | GPU-accelerated inference |
+| NVIDIA NVENC | Hardware-accelerated video encoding |
+
+## Testing
+
+Activate the project environment:
+
+```bash
+source .venv/activate_subtitlesnow.sh
+```
+
+Run all automated tests:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+For headless GUI testing:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -v
+```
+
+The tests cover subtitle formatting, output paths, video quality settings,
+video export, cancellation, GUI interactions, and timestamped output folders.
+
+## Privacy
+
+SubtitlesNow processes videos and audio locally. Input videos, audio recordings,
+and generated subtitles are not sent to external translation services.
+
+Internet access is required only when downloading dependencies and AI models
+that are not already available locally.
+
+## License
+
+See the [LICENSE](LICENSE) file for licensing information.

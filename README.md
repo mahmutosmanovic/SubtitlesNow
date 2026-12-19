@@ -9,6 +9,8 @@ requiring external APIs or subscriptions.
 
 ## Features
 
+![Application](assets/app.png)
+
 - Automatic speech recognition and language detection.
 - Translation into English using Faster-Whisper.
 - Original-language transcription.

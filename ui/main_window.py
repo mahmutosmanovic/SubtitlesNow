@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+
+import os
+import subprocess
+
 from pathlib import Path
 from datetime import datetime
 from dataclasses import replace
@@ -443,21 +447,34 @@ class MainWindow(QtWidgets.QMainWindow):
         if self.close_when_finished:
             self.close()
 
+    def _open_path(self, path):
+        if os.environ.get("WSL_DISTRO_NAME"):
+            windows_path = subprocess.check_output(
+                ["wslpath", "-w", str(path)],
+                text=True
+            ).strip()
+
+            escaped_path = windows_path.replace("'", "''")
+
+            subprocess.Popen([
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                f"Invoke-Item -LiteralPath '{escaped_path}'"
+            ])
+        else:
+            QtGui.QDesktopServices.openUrl(
+                QtCore.QUrl.fromLocalFile(str(path))
+            )
+
     def _open_video(self):
         if self.result:
-            QtGui.QDesktopServices.openUrl(
-                QtCore.QUrl.fromLocalFile(
-                    str(self.result.video)
-                )
-            )
+            self._open_path(self.result.video)
 
     def _open_folder(self):
         if self.result:
-            QtGui.QDesktopServices.openUrl(
-                QtCore.QUrl.fromLocalFile(
-                   str(self.result.video.parent)
-                )
-            )
+            self._open_path(self.result.video.parent)
 
     def closeEvent(self, event):
         if self.thread is not None:

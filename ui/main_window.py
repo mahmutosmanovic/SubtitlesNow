@@ -288,6 +288,9 @@ class MainWindow(QtWidgets.QMainWindow):
             else "Translating audio"
         )
 
+        for combo in self.settings_card.findChildren(QtWidgets.QComboBox):
+            combo.hidePopup()
+    
         self.progress_card.show()
         self.settings_card.setEnabled(False)
 

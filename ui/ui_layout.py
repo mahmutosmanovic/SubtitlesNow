@@ -1,4 +1,4 @@
-from ui.ui_common import Qt, QtWidgets, LANGUAGES
+from ui.ui_common import Qt, QtCore, QtWidgets, LANGUAGES
 
 from ui.widgets import (
     label, DropZone, ColorPicker,
@@ -295,3 +295,10 @@ def build_ui(self):
     footer.addWidget(self.cancel)
 
     outer.addLayout(footer)
+
+    for combo in self.findChildren(QtWidgets.QComboBox):
+        combo.activated.connect(
+            lambda _, box=combo:
+                QtCore.QTimer.singleShot(0, box.hidePopup)
+        )
+        combo.setMaxVisibleItems(12)

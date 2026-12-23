@@ -59,7 +59,10 @@ QComboBox, QLineEdit, QSpinBox {
 }
 QComboBox:hover, QLineEdit:hover, QSpinBox:hover { border-color: #67748b; }
 QComboBox:focus, QLineEdit:focus, QSpinBox:focus { border-color: #6999ff; }
-QComboBox { padding-right: 27px; }
+QComboBox {
+    padding-right: 27px;
+    combobox-popup: 0;
+}
 QComboBox::drop-down {
     subcontrol-origin: padding;
     subcontrol-position: top right;

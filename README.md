@@ -58,27 +58,30 @@ For graphical applications running through WSL, WSLg is required.
 
 ### Launching SubtitlesNow
 
-Activate the prepared environment:
+From the repository folder, run:
 
 ```bash
-source .venv/activate_subtitlesnow.sh
+bash run.sh
 ```
 
-Launch the application:
-
-```bash
-python app.py
-```
+The launcher uses the active Conda or Python virtual environment. With no
+active environment, it uses the project's `.venv` if present, or `python3`
+from your shell's PATH. If the selected environment contains NVIDIA's pip
+packages for cuBLAS and cuDNN, the launcher adds their library directories
+to the application's search path before starting it.
 
 ### Existing Python Environment
 
-If the necessary system dependencies and compatible CUDA libraries are
-already installed, you can use your existing Python environment:
+If the required system dependencies are installed, activate your existing
+environment and run:
 
 ```bash
-pip install -r requirements.txt
-python app.py
+python3 -m pip install -r requirements.txt
+bash run.sh
 ```
+
+GPU inference requires compatible CUDA runtime libraries in addition to
+the Python requirements.
 
 ## Usage
 

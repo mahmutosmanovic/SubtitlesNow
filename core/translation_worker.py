@@ -1,4 +1,5 @@
 import threading
+import traceback
 
 from ui.ui_common import QtCore, Signal
 
@@ -36,6 +37,7 @@ class TranslationWorker(QtCore.QObject):
             self.cancelled.emit()
 
         except Exception as exc:
+            traceback.print_exc()
             self.failed.emit(str(exc))
 
         else:
